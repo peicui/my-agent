@@ -1,11 +1,5 @@
 import db from "@/lib/db";
-
-function localDate(): string {
-  const now = new Date();
-  const m = String(now.getMonth() + 1).padStart(2, "0");
-  const d = String(now.getDate()).padStart(2, "0");
-  return `${now.getFullYear()}-${m}-${d}`;
-}
+import { localDate } from "@/lib/time";
 
 // 返回某天（默认今天）的 daily_log
 export async function GET(request: Request) {

@@ -68,15 +68,18 @@ export default function MorningPage() {
   // 第二步：AI 评估草稿
   async function evaluate() {
     if (!draft) return;
+    const tasks = nonEmptyTasks(draft.items);
+    if (!tasks.length) {
+      setError("计划里还没有任务，先添加一条或补上内容再评估。");
+      return;
+    }
     setEvaluating(true);
     setError(null);
     try {
       const res = await fetch("/api/plan/evaluate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          tasks: draft.items.map((t) => ({ goal_title: t.goal_title, task: t.task })),
-        }),
+        body: JSON.stringify({ tasks }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -103,7 +106,7 @@ export default function MorningPage() {
         body: JSON.stringify({
           suggestion: draft.suggestion,
           evaluation,
-          items: draft.items.map((t) => ({ goal_title: t.goal_title, task: t.task })),
+          items: nonEmptyTasks(draft.items),
         }),
       });
       const data = await res.json();
@@ -120,6 +123,28 @@ export default function MorningPage() {
     } finally {
       setCommitting(false);
     }
+  }
+
+  // ---- 草稿编辑：只改本地 state，点「确认生成计划」时才一起落库 ----
+  // 任何一次修改都会清掉旧的 AI 评估，避免拿改之前的评估去确认改之后的计划。
+  function mutateDraftItems(fn: (items: Task[]) => Task[]) {
+    setDraft((d) => (d ? { ...d, items: fn(d.items) } : d));
+    setEvaluation("");
+  }
+
+  function editDraftTask(id: string, task: string) {
+    mutateDraftItems((items) => items.map((t) => (t.id === id ? { ...t, task } : t)));
+  }
+
+  function deleteDraftTask(id: string) {
+    mutateDraftItems((items) => items.filter((t) => t.id !== id));
+  }
+
+  function addDraftTask(goal: Goal) {
+    mutateDraftItems((items) => [
+      ...items,
+      { id: newTaskId(), goal_id: goal.id, goal_title: goal.title, task: "", done: false },
+    ]);
   }
 
   // 任务只能勾选完成状态，内容不可编辑（计划一旦生成就锁定）
@@ -215,7 +240,7 @@ export default function MorningPage() {
         {!plan && !draft && (
           <div className="border rounded-lg p-6 text-sm text-gray-600 flex flex-col gap-2">
             <p className="font-medium text-gray-800">生成今天的计划分三步：</p>
-            <p>1. 点右上角「生成计划草稿」，AI 根据近期状态和目标出一份草稿。</p>
+            <p>1. 点右上角「生成计划草稿」，AI 根据近期状态和目标出一份草稿；草稿里可以自己增删改任务。</p>
             <p>2. 点「AI 评估我的计划」，看它是否太难或太轻松。</p>
             <p>3. 点「确认生成计划」。确认后今天的计划就锁定了，不能再改内容。</p>
           </div>
@@ -228,7 +253,9 @@ export default function MorningPage() {
               <span className="text-xs bg-amber-100 text-amber-800 border border-amber-300 rounded-full px-2 py-0.5">
                 草稿 · 还未生成
               </span>
-              <span className="text-xs text-gray-500">评估完成后点右上角「确认生成计划」</span>
+              <span className="text-xs text-gray-500">
+                草稿阶段可以增删改任务；评估完成后点右上角「确认生成计划」
+              </span>
             </div>
 
             {draft.suggestion && (
@@ -238,7 +265,13 @@ export default function MorningPage() {
               </div>
             )}
 
-            <TaskSections goals={goals} items={draft.items} onToggle={() => {}} />
+            <DraftTaskSections
+              goals={goals}
+              items={draft.items}
+              onEdit={editDraftTask}
+              onDelete={deleteDraftTask}
+              onAdd={addDraftTask}
+            />
 
             <div className="border rounded-lg p-4">
               <button
@@ -285,6 +318,26 @@ export default function MorningPage() {
   );
 }
 
+/** 只保留有内容的任务；草稿里允许留空行，评估/落库时不要带上去。 */
+function nonEmptyTasks(items: Task[]) {
+  return items
+    .map((t) => ({ goal_title: t.goal_title, task: t.task.trim() }))
+    .filter((t) => t.task);
+}
+
+function newTaskId(): string {
+  // 只在点击「添加任务」时调用，不会在预渲染阶段执行
+  return (
+    globalThis.crypto?.randomUUID?.() ??
+    `task-${Date.now()}-${Math.random().toString(16).slice(2)}`
+  );
+}
+
+/** goal_id 对不上任何活跃目标的任务（AI 返回了不一致的标题，或目标被改了名）。 */
+function orphanTasks(goals: Goal[], items: Task[]): Task[] {
+  return items.filter((t) => !goals.some((g) => g.id === t.goal_id));
+}
+
 function TaskSections({
   goals,
   items,
@@ -294,6 +347,7 @@ function TaskSections({
   items: Task[];
   onToggle: (id: string, done: boolean) => void;
 }) {
+  const orphans = orphanTasks(goals, items);
   return (
     <>
       {goals.map((goal) => {
@@ -312,7 +366,120 @@ function TaskSections({
           </section>
         );
       })}
+      {orphans.length > 0 && (
+        <section className="border rounded-lg p-4">
+          <div className="flex items-center justify-between mb-2">
+            <h2 className="font-semibold">未分类</h2>
+            <span className="text-xs text-gray-400">没有匹配到活跃目标的任务</span>
+          </div>
+          <ul className="flex flex-col gap-2">
+            {orphans.map((t) => (
+              <TaskRow key={t.id} t={t} onToggle={onToggle} />
+            ))}
+          </ul>
+        </section>
+      )}
     </>
+  );
+}
+
+/** 草稿阶段的可编辑版本：改文字、删除、在当前目标下新增。 */
+function DraftTaskSections({
+  goals,
+  items,
+  onEdit,
+  onDelete,
+  onAdd,
+}: {
+  goals: Goal[];
+  items: Task[];
+  onEdit: (id: string, task: string) => void;
+  onDelete: (id: string) => void;
+  onAdd: (goal: Goal) => void;
+}) {
+  const orphans = orphanTasks(goals, items);
+  return (
+    <>
+      {goals.map((goal) => {
+        const tasks = items.filter((t) => t.goal_id === goal.id);
+        return (
+          <section key={goal.id} className="border rounded-lg p-4">
+            <div className="flex items-center justify-between mb-2">
+              <h2 className="font-semibold">{goal.title}</h2>
+              <button
+                onClick={() => onAdd(goal)}
+                className="inline-flex items-center gap-1 text-xs text-gray-600 border border-dashed border-gray-300 rounded-full px-3 py-1 hover:border-gray-400 hover:bg-gray-50 hover:text-gray-900 transition-colors"
+              >
+                <span aria-hidden>＋</span>
+                添加任务
+              </button>
+            </div>
+            <ul className="flex flex-col gap-2">
+              {tasks.map((t) => (
+                <DraftTaskRow
+                  key={t.id}
+                  t={t}
+                  onEdit={onEdit}
+                  onDelete={onDelete}
+                />
+              ))}
+              {tasks.length === 0 && (
+                <p className="text-sm text-gray-400">
+                  还没有任务，点右上角「+ 添加任务」自己加一条。
+                </p>
+              )}
+            </ul>
+          </section>
+        );
+      })}
+      {orphans.length > 0 && (
+        <section className="border rounded-lg p-4">
+          <div className="flex items-center justify-between mb-2">
+            <h2 className="font-semibold">未分类</h2>
+            <span className="text-xs text-gray-400">没有匹配到活跃目标的任务</span>
+          </div>
+          <ul className="flex flex-col gap-2">
+            {orphans.map((t) => (
+              <DraftTaskRow
+                key={t.id}
+                t={t}
+                onEdit={onEdit}
+                onDelete={onDelete}
+              />
+            ))}
+          </ul>
+        </section>
+      )}
+    </>
+  );
+}
+
+function DraftTaskRow({
+  t,
+  onEdit,
+  onDelete,
+}: {
+  t: Task;
+  onEdit: (id: string, task: string) => void;
+  onDelete: (id: string) => void;
+}) {
+  return (
+    <li className="flex items-center gap-2">
+      <input
+        value={t.task}
+        onChange={(e) => onEdit(t.id, e.target.value)}
+        placeholder="写一条具体、能马上开始的任务…"
+        className="flex-1 border p-2 rounded text-sm"
+      />
+      <button
+        onClick={() => onDelete(t.id)}
+        title="删除任务"
+        aria-label="删除任务"
+        className="shrink-0 w-8 h-8 flex items-center justify-center rounded-full text-gray-400 hover:text-red-600 hover:bg-red-50 transition-colors"
+      >
+        ✕
+      </button>
+    </li>
   );
 }
 

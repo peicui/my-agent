@@ -56,7 +56,7 @@ export function replaceFacts(facts: FactRow[]): void {
     const insert = db.prepare(`
       INSERT INTO profile_facts
         (id, text, dimension, condition, polarity, status, count_7d, count_30d, first_seen, last_seen, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now','localtime'))
     `);
     for (const f of facts) {
       insert.run(
@@ -86,7 +86,7 @@ export function getVision(): string {
 
 export function setVision(vision: string): void {
   db.prepare(`
-    INSERT INTO profile (id, vision, updated_at) VALUES (1, ?, datetime('now'))
+    INSERT INTO profile (id, vision, updated_at) VALUES (1, ?, datetime('now','localtime'))
     ON CONFLICT(id) DO UPDATE SET vision = excluded.vision, updated_at = excluded.updated_at
   `).run(vision);
 }

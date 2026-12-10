@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type Database from "better-sqlite3";
+import { nowLocal } from "./time";
 
 export function seedIfEmpty(db: Database.Database) {
     // 1. 幂等：已有数据就跳过
@@ -8,8 +9,8 @@ export function seedIfEmpty(db: Database.Database) {
 
     // 2. 准备插入
     const insert = db.prepare(`
-    INSERT INTO goals (id, title, description, why, status, priority, track_questions)
-    VALUES (@id, @title, @description, @why, 'active', 3, @track_questions)
+    INSERT INTO goals (id, title, description, why, status, priority, track_questions, created_at)
+    VALUES (@id, @title, @description, @why, 'active', 3, @track_questions, @created_at)
   `);
 
     // 3. 循环插 3 个种子目标
@@ -41,6 +42,7 @@ export function seedIfEmpty(db: Database.Database) {
             description: s.description,
             why: s.why,
             track_questions: JSON.stringify(s.track_questions),
+            created_at: nowLocal(),
         });
     }
 }

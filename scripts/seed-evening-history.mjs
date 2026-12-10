@@ -177,16 +177,11 @@ function run() {
     addedReflections++;
   }
 
-  // profile：facts 为空时补几条长期模式
-  const profile = db.prepare("SELECT facts FROM profile WHERE id = 1").get();
-  let facts = [];
-  try {
-    facts = JSON.parse(profile?.facts || "[]");
-  } catch {
-    facts = [];
-  }
+  // profile_facts：为空时补几条长期模式
+  // （旧 schema 的 profile.facts JSON 列已被 profile_facts 表取代）
+  const factCount = db.prepare("SELECT COUNT(*) AS c FROM profile_facts").get()?.c ?? 0;
   let addedFacts = 0;
-  if (Array.isArray(facts) && facts.length === 0) {
+  if (factCount === 0) {
     const seeded = [
       {
         fact: "晚上 20:00 之后精力明显下降，晚间任务的完成率低于白天",
@@ -206,10 +201,12 @@ function run() {
     ];
     addedFacts = seeded.length;
     if (!DRY_RUN) {
-      db.prepare(
-        "INSERT INTO profile (id, facts, updated_at) VALUES (1, ?, datetime('now')) " +
-          "ON CONFLICT(id) DO UPDATE SET facts = excluded.facts, updated_at = excluded.updated_at"
-      ).run(JSON.stringify(seeded));
+      const insert = db.prepare(`
+        INSERT INTO profile_facts
+          (id, text, dimension, condition, polarity, status, first_seen, last_seen, updated_at)
+        VALUES (?, ?, 'unspecified', 'unspecified', 'unknown', 'active', ?, ?, datetime('now','localtime'))
+      `);
+      for (const f of seeded) insert.run(randomUUID(), f.fact, TODAY, TODAY);
     }
   }
 

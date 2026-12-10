@@ -17,6 +17,7 @@ import { buildWeeklyFactsPrompt, buildMonthlyFactsPrompt } from "./prompts";
 import { weeklyMerge, monthlyMerge, type Theme } from "./profile-facts";
 import { getAllFacts, replaceFacts } from "./profile";
 import { startOfWeek, startOfMonth } from "./review-day";
+import { nowLocal } from "./time";
 import type { FactThemes, MonthlyFactThemes } from "./schemas";
 
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
@@ -64,7 +65,7 @@ function markJob(name: "weekly" | "monthly", error: string | null): void {
   db.prepare(`
     INSERT INTO profile_jobs (name, last_run_at, last_error) VALUES (?, ?, ?)
     ON CONFLICT(name) DO UPDATE SET last_run_at = excluded.last_run_at, last_error = excluded.last_error
-  `).run(name, new Date().toISOString(), error);
+  `).run(name, nowLocal(), error);
 }
 
 /** 排除被用户标记为「不太准」的小结 */

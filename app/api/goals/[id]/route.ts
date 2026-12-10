@@ -1,5 +1,6 @@
 import db from "@/lib/db";
 import { randomUUID } from "node:crypto";
+import { nowLocal } from "@/lib/time";
 
 const VALID_STATUS = ["active", "paused", "completed", "archived"];
 
@@ -46,7 +47,7 @@ export async function PATCH(
             return Response.json({ error: "非法的 status" }, { status: 400 });
         }
         const archivedAt = body.status === "archived"
-            ? new Date().toISOString()
+            ? nowLocal()
             : current.archived_at;
         fields.push("status = ?", "archived_at = ?");
         values.push(body.status, archivedAt);
@@ -61,8 +62,8 @@ export async function PATCH(
     // 只有状态变化才留痕；改名/改动机不写生命周期事件
     if (statusChanged) {
         db.prepare(
-            "INSERT INTO goal_events (id, goal_id, event_type, note) VALUES (?, ?, ?, ?)"
-        ).run(randomUUID(), id, EVENT_BY_STATUS[body.status], note);
+            "INSERT INTO goal_events (id, goal_id, event_type, note, timestamp) VALUES (?, ?, ?, ?, ?)"
+        ).run(randomUUID(), id, EVENT_BY_STATUS[body.status], note, nowLocal());
     }
 
     const updated = db.prepare("SELECT * FROM goals WHERE id = ?").get(id);

@@ -41,6 +41,7 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 *.db
+data.db.bak-*
 setting.json
 
 

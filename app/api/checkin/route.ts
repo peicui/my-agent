@@ -12,20 +12,7 @@ import { getFacts, factsToText, getVision } from "@/lib/profile";
 import { maybeRunProfileConsolidation } from "@/lib/profile-consolidate";
 import { getRecentHistory } from "@/lib/history";
 import { getReviewKind, startOfWeek, startOfMonth } from "@/lib/review-day";
-
-function pad(n: number): string {
-  return String(n).padStart(2, "0");
-}
-
-function localDate(): string {
-  const now = new Date();
-  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
-}
-
-function localDateTime(): string {
-  const now = new Date();
-  return `${localDate()} ${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
-}
+import { localDate, nowLocal } from "@/lib/time";
 
 type ReviewLog = {
   date: string;
@@ -228,7 +215,7 @@ export async function POST(request: Request) {
     }
   }
 
-  const submittedAt = localDateTime();
+  const submittedAt = nowLocal();
   const reflectionId = randomUUID();
   const reviewReflectionId = reviewSummary ? randomUUID() : null;
 

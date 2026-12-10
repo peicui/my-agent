@@ -1,12 +1,8 @@
 import db from "./db";
+import { localDate } from "./time";
 
-export function localDate(offsetDays = 0): string {
-  const d = new Date();
-  d.setDate(d.getDate() + offsetDays);
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${d.getFullYear()}-${m}-${day}`;
-}
+// 保持原有导入路径可用：其他文件仍在 `@/lib/history` 里取 localDate
+export { localDate };
 
 // 检索最近 N 天的表现（精力分 + 自由记录），拼成 prompt 用的文本
 // 这是「LLM 记住你」的工程落地：不是让 LLM 自己记，而是检索历史喂给它

@@ -1,15 +1,14 @@
 // 对话教练 agent：一个会记得你的聊天对象。
 //
-// 和 lib/chat.ts 的区别：
-//   lib/chat.ts —— 单轮、结构化/文本生成，数据由调用方预先拼好
-//   companion   —— 多轮对话，agent 自己调工具取数，带 SQLite 长期记忆
-//                  （LangGraph checkpointer），每次回答都基于活跃目标 / 完成度 /
-//                  近期记录 / 小结 / 画像 / 愿景
+// 和 coach.ts 的区别：
+//   coach      —— 一次性生成晨间计划，结构化输出，不保存对话
+//   companion  —— 多轮对话，带 SQLite 长期记忆（LangGraph checkpointer），
+//                 每次回答都基于活跃目标 / 完成度 / 近期记录 / 小结 / 画像 / 愿景
 //
 // 记忆落在 data.db 的 checkpoints / writes 表里（SqliteSaver 自动建表），
 // 所以关掉页面、重启服务，聊天记录都还在。
 
-import { createAgent } from "langchain";
+import { createAgent, summarizationMiddleware } from "langchain";
 import { SqliteSaver } from "@langchain/langgraph-checkpoint-sqlite";
 import type { BaseMessage } from "@langchain/core/messages";
 import db from "@/lib/db";
@@ -52,6 +51,23 @@ const SYSTEM_PROMPT = `你是用户的私人成长教练，站他这一边，也
 
 边界：你只能查询数据，不能修改任何数据（不能删目标、不能改计划、不能写记录）。不要说「我帮你清掉 / 我帮你改」，你做不到。需要动手时，明确告诉他去哪个页面操作（目标管理页 / 长期画像页 / 晨间规划页）。`;
 
+// 上下文压缩：不压缩的话，每轮都会把「从第一句到现在的全部消息」发给模型。
+// 单轮 400~600 token 估算下，deepseek-chat 的 64K 上下文大约 80~130 轮就爆，
+// 爆了不是变慢，是 API 直接 400，而且历史只会更长——整条线程彻底发不出消息。
+//
+// 触发后：早期消息被压成一条摘要 + 保留最近 N 条原文，替换回 state。
+// 所以 checkpoint 里的存储也一起被压住，不会继续 O(n²) 膨胀。
+const SUMMARY_PROMPT = `你的任务是从下面这段较早的对话里，提取出继续这段对话所必需的上下文。
+
+这段对话马上会被你提取的内容覆盖，所以只保留最要紧的：
+用户说过的事实与近况、他表达过的目标与困扰、你给过的关键判断与建议、已经约定过的事。
+不要编造，不要客套，不要输出解释、标题或任何前后缀，只输出摘要正文。
+
+<messages>
+需要总结的对话：
+{messages}
+</messages>`;
+
 function createCompanionAgent() {
   return createAgent({
     model: deepseekModel(),
@@ -66,6 +82,18 @@ function createCompanionAgent() {
     ],
     systemPrompt: SYSTEM_PROMPT,
     checkpointer: coachCheckpointer(),
+    // 放在函数里创建：避免模块加载阶段就要求 DEEPSEEK_API_KEY 存在（构建期可能没有 env）
+    middleware: [
+      summarizationMiddleware({
+        model: deepseekModel(),
+        // 12K 是保守阈值：给 system prompt、工具声明和本轮工具返回留足空间
+        trigger: { tokens: 12000 },
+        // 压缩后保留最近 10 条原文，保证「刚才说的话」不会丢
+        keep: { messages: 10 },
+        summaryPrompt: SUMMARY_PROMPT,
+        summaryPrefix: "【较早对话的摘要】",
+      }),
+    ],
   });
 }
 
@@ -92,6 +120,8 @@ function toCoachMessages(messages: BaseMessage[]): CoachMessage[] {
   for (const m of messages) {
     const type = m.getType();
     if (type !== "human" && type !== "ai") continue;
+    // 上下文压缩生成的摘要是 HumanMessage，不滤掉会显示成「用户说的话」
+    if (m.additional_kwargs?.lc_source === "summarization") continue;
     const content = messageText(m).trim();
     // 只调用工具、没有正文的 AI 消息不展示给用户
     if (!content) continue;

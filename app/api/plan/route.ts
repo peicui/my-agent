@@ -1,6 +1,7 @@
 import db from "@/lib/db";
 import { randomUUID } from "node:crypto";
 import { localDate } from "@/lib/history";
+import { nowLocal } from "@/lib/time";
 import { getMorningWindow } from "@/lib/morning-window";
 
 type Task = {
@@ -101,8 +102,8 @@ export async function POST(request: Request) {
   const capacity = goals.length;
   const planId = randomUUID();
   db.prepare(
-    "INSERT INTO plans (id, date, type, items, suggestion, evaluation, capacity_limit, completion) VALUES (?, ?, 'day', ?, ?, ?, ?, '{}')"
-  ).run(planId, today, JSON.stringify(items), suggestion, evaluation, capacity);
+    "INSERT INTO plans (id, date, type, items, suggestion, evaluation, capacity_limit, completion, created_at) VALUES (?, ?, 'day', ?, ?, ?, ?, '{}', ?)"
+  ).run(planId, today, JSON.stringify(items), suggestion, evaluation, capacity, nowLocal());
 
   return Response.json({
     plan: { id: planId, items, suggestion, evaluation },

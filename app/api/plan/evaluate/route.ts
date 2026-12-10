@@ -36,8 +36,10 @@ export async function POST(request: Request) {
     const evaluation = await generateText(prompt);
     return Response.json({ evaluation });
   } catch (e) {
+    // 同 draft：原始错误对用户没有意义，记录到服务端日志即可
+    console.error("[plan/evaluate] AI 评估失败：", e);
     return Response.json(
-      { error: `评估失败：${e instanceof Error ? e.message : "未知错误"}，请重试。` },
+      { error: "AI 这次没能给出评估，请再点一次「AI 评估我的计划」。" },
       { status: 502 }
     );
   }

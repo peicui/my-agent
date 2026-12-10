@@ -60,9 +60,11 @@ export async function POST() {
   try {
     plan = await generateStructured(MorningPlanSchema, prompt, { name: "morning_plan" });
   } catch (e) {
+    // 原始错误可能是一长串 JSON 解析细节和文档链接，不适合直接展示
+    console.error("[plan/draft] AI 生成计划失败：", e);
     return Response.json(
       {
-        error: `计划生成失败：${e instanceof Error ? e.message : "未知错误"}，请稍后重试。`,
+        error: "AI 这次没有生成出可用的计划，请点「生成计划草稿」再试一次。",
         window,
       },
       { status: 502 }

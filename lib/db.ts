@@ -23,7 +23,7 @@ db.exec(`
     why TEXT DEFAULT '',
     status TEXT NOT NULL DEFAULT 'active',
     track_questions TEXT NOT NULL DEFAULT '[]',
-    created_at TEXT NOT NULL DEFAULT(datetime('now')),
+    created_at TEXT NOT NULL DEFAULT(datetime('now','localtime')),
     archived_at TEXT
 );
 
@@ -32,7 +32,7 @@ CREATE TABLE IF NOT EXISTS goal_events(
     goal_id TEXT NOT NULL,
     event_type TEXT NOT NULL,
     note TEXT DEFAULT '',
-    timestamp TEXT NOT NULL DEFAULT(datetime('now'))
+    timestamp TEXT NOT NULL DEFAULT(datetime('now','localtime'))
 );
 
 CREATE TABLE IF NOT EXISTS daily_log(
@@ -54,7 +54,7 @@ CREATE TABLE IF NOT EXISTS plans(
     evaluation TEXT DEFAULT '',
     capacity_limit INTEGER,
     completion TEXT NOT NULL DEFAULT '{}',
-    created_at TEXT NOT NULL DEFAULT(datetime('now'))
+    created_at TEXT NOT NULL DEFAULT(datetime('now','localtime'))
 );
 
 CREATE TABLE IF NOT EXISTS reflections(
@@ -70,7 +70,7 @@ CREATE TABLE IF NOT EXISTS profile(
     id INTEGER PRIMARY KEY CHECK(id = 1),
     vision TEXT DEFAULT '',
     onboarding_done INTEGER NOT NULL DEFAULT 0,
-    updated_at TEXT NOT NULL DEFAULT(datetime('now'))
+    updated_at TEXT NOT NULL DEFAULT(datetime('now','localtime'))
 );
 
 -- 长期模式（由周/月整理任务从 reflections + daily_log 提炼）
@@ -85,7 +85,7 @@ CREATE TABLE IF NOT EXISTS profile_facts(
     count_30d INTEGER NOT NULL DEFAULT 0,
     first_seen TEXT,
     last_seen TEXT,
-    updated_at TEXT NOT NULL DEFAULT(datetime('now'))
+    updated_at TEXT NOT NULL DEFAULT(datetime('now','localtime'))
 );
 
 -- 整理任务的运行记录（懒触发用）
@@ -113,8 +113,8 @@ if (profileCols.some((c) => c.name === "facts")) {
     const existingCount = db.prepare("SELECT COUNT(*) AS c FROM profile_facts").get() as { c: number };
     if (existingCount.c === 0 && Array.isArray(legacy) && legacy.length) {
         const insert = db.prepare(`
-            INSERT INTO profile_facts (id, text, dimension, condition, polarity, status, first_seen, last_seen)
-            VALUES (?, ?, 'unspecified', 'unspecified', 'unknown', 'active', ?, ?)
+            INSERT INTO profile_facts (id, text, dimension, condition, polarity, status, first_seen, last_seen, updated_at)
+            VALUES (?, ?, 'unspecified', 'unspecified', 'unknown', 'active', ?, ?, datetime('now','localtime'))
         `);
         for (const f of legacy) {
             if (!f?.fact) continue;
@@ -156,6 +156,36 @@ if (!reflectionCols.some((c) => c.name === "input_text")) {
 
 // 迁移：checkins 已合并进 daily_log（一天只提交一次），旧表直接丢弃
 db.exec("DROP TABLE IF EXISTS checkins");
+
+// 迁移：时间统一成本地时区（schema 版本 1）
+//
+// 历史问题：SQLite 的 datetime('now') 返回 UTC，而页面按本地时间原样展示，
+// 于是 created_at / timestamp / updated_at 全部少 8 小时（Asia/Shanghai）。
+// 这里把旧库里的 UTC 值转成本地时间，只跑一次。此后的写入统一用本地口径：
+//   SQL 默认值 → datetime('now','localtime')
+//   代码写入   → lib/time.ts 的 nowLocal()
+// daily_log.submitted_at 本来就是本地时间（checkin 里用 JS 本地 getter 生成），不动。
+const schemaVersion = db.pragma("user_version", { simple: true }) as number;
+if (schemaVersion < 1) {
+    const utcColumns: Array<[string, string]> = [
+        ["goals", "created_at"],
+        ["goals", "archived_at"],
+        ["goal_events", "timestamp"],
+        ["plans", "created_at"],
+        ["profile", "updated_at"],
+        ["profile_facts", "updated_at"],
+        ["profile_jobs", "last_run_at"],
+    ];
+    db.transaction(() => {
+        for (const [table, column] of utcColumns) {
+            // COALESCE 兜底：解析不了的值保持原样，绝不清空数据
+            db.prepare(
+                `UPDATE ${table} SET ${column} = COALESCE(datetime(${column}, 'localtime'), ${column}) WHERE ${column} IS NOT NULL`
+            ).run();
+        }
+        db.pragma("user_version = 1");
+    })();
+}
 
 seedIfEmpty(db)
 

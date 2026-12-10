@@ -13,6 +13,13 @@ function localDate(offsetDays = 0) {
   return `${d.getFullYear()}-${m}-${day}`;
 }
 
+// 与 lib/time.ts 的 nowLocal() 保持一致：本地时间 YYYY-MM-DD HH:MM:SS
+function nowLocal() {
+  const d = new Date();
+  const p = (n) => String(n).padStart(2, "0");
+  return `${localDate(0)} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+}
+
 // 1. 清空记录表（保留 goals）
 db.exec(`
   DELETE FROM daily_log;
@@ -46,7 +53,7 @@ const insertDaily = db.prepare(
   "INSERT INTO daily_log (id, date, energy, free_text, goal_metrics) VALUES (?, ?, ?, ?, '{}')"
 );
 const insertPlan = db.prepare(
-  "INSERT INTO plans (id, date, type, items, capacity_limit, completion) VALUES (?, ?, 'day', ?, 3, '{}')"
+  "INSERT INTO plans (id, date, type, items, capacity_limit, completion, created_at) VALUES (?, ?, 'day', ?, 3, '{}', ?)"
 );
 
 // 3. 生成 30 天数据
@@ -75,7 +82,7 @@ for (let i = 29; i >= 0; i--) {
     };
   });
 
-  insertPlan.run(randomUUID(), date, JSON.stringify(items));
+  insertPlan.run(randomUUID(), date, JSON.stringify(items), nowLocal());
 }
 
 console.log(`✅ 已生成 30 天演示数据（${goals.length} 个目标：${goals.map((g) => g.title).join("、")}，含每日记录）`);

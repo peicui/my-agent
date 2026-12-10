@@ -1,5 +1,6 @@
 import db from "@/lib/db";
-import { randomUUID } from "node:crypto";   // ← 新增这行 import
+import { randomUUID } from "node:crypto";
+import { nowLocal } from "@/lib/time";
 
 export async function GET(request: Request) {
     const { searchParams } = new URL(request.url);
@@ -40,18 +41,19 @@ export async function POST(request: Request) {
 
     // 2. 插入 goals（track_questions 数组要 JSON.stringify 成字符串）
     db.prepare(`
-    INSERT INTO goals (id, title, description, why, status, priority, track_questions)
-    VALUES (@id, @title, @description, @why, 'active', @priority, @track_questions)
+    INSERT INTO goals (id, title, description, why, status, priority, track_questions, created_at)
+    VALUES (@id, @title, @description, @why, 'active', @priority, @track_questions, @created_at)
   `).run({
         id, title, description, why, priority,
         track_questions: JSON.stringify(track_questions),
+        created_at: nowLocal(),
     });
 
     // 3. 写生命周期事件
     db.prepare(`
-    INSERT INTO goal_events (id, goal_id, event_type, note)
-    VALUES (@id, @goal_id, 'created', '')
-  `).run({ id: randomUUID(), goal_id: id });
+    INSERT INTO goal_events (id, goal_id, event_type, note, timestamp)
+    VALUES (@id, @goal_id, 'created', '', @timestamp)
+  `).run({ id: randomUUID(), goal_id: id, timestamp: nowLocal() });
 
     // 4. 查回新目标返回
     const goal = db.prepare("SELECT * FROM goals WHERE id = ?").get(id);
