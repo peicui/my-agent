@@ -10,7 +10,6 @@ import {
 } from "@/lib/prompts";
 import { getFacts, factsToText, getVision } from "@/lib/profile";
 import { maybeRunProfileConsolidation } from "@/lib/profile-consolidate";
-import { getRecentHistory } from "@/lib/history";
 import { getReviewKind, startOfWeek, startOfMonth } from "@/lib/review-day";
 import { localDate, nowLocal } from "@/lib/time";
 
@@ -139,21 +138,22 @@ export async function POST(request: Request) {
 
   // 先生成小结：失败就整体失败，不落任何数据，用户可以原样重试
   const prompt = buildEveningSummaryPrompt({
+    date,
     goals,
     todayPlan,
     energy,
     freeText,
     profileFacts: factsToText(getFacts()),
     vision: getVision(),
-    history: getRecentHistory(7),
   });
 
   let summary: string;
   try {
     summary = await generateText(prompt);
   } catch (e) {
+    console.error("[checkin] AI 生成今日小结失败：", e);
     return Response.json(
-      { error: `小结生成失败：${e instanceof Error ? e.message : "未知错误"}，数据未提交，请重试。` },
+      { error: "AI 这次没能生成今天的小结，数据未提交，请直接重试。" },
       { status: 502 }
     );
   }
@@ -204,11 +204,10 @@ export async function POST(request: Request) {
     try {
       reviewSummary = await generateText(reviewPrompt);
     } catch (e) {
+      console.error(`[checkin] AI 生成${kind === "weekly" ? "周" : "月"}回顾失败：`, e);
       return Response.json(
         {
-          error: `${kind === "weekly" ? "周回顾" : "月回顾"}生成失败：${
-            e instanceof Error ? e.message : "未知错误"
-          }，数据未提交，请重试。`,
+          error: `AI 这次没能生成${kind === "weekly" ? "本周" : "本月"}回顾，数据未提交，请直接重试。`,
         },
         { status: 502 }
       );

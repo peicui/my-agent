@@ -19,13 +19,19 @@ type EveningInput = {
   todayPlan: EveningPlanItem[];
   energy: number;
   freeText: string;
+  /** 今天的日期（YYYY-MM-DD），给模型一个明确的时间锚点 */
+  date?: string;
   vision?: string;
   profileFacts?: string;
-  history?: string;
 };
 
 export function buildEveningSummaryPrompt(input: EveningInput): string {
   const lines: string[] = [];
+
+  if (input.date) {
+    lines.push(`今天是 ${input.date}。`);
+    lines.push("");
+  }
 
   lines.push("你是我的个人成长教练，定位是「公正的镜子」：如实、客观、不评判人格、不奉承也不打击。");
   lines.push("");
@@ -47,12 +53,6 @@ export function buildEveningSummaryPrompt(input: EveningInput): string {
   if (input.profileFacts) {
     lines.push("你观察到我的一些长期模式：");
     lines.push(input.profileFacts);
-    lines.push("");
-  }
-
-  if (input.history) {
-    lines.push("我最近几天的表现（供你了解我的近况）：");
-    lines.push(input.history);
     lines.push("");
   }
 
@@ -82,6 +82,11 @@ export function buildEveningSummaryPrompt(input: EveningInput): string {
     lines.push("");
   }
 
+  lines.push(`请只总结今天${input.date ? `（${input.date}）` : ""}的情况，遵守以下规则：`);
+  lines.push("1. 只使用上面「今天的精力分」「今天的自由记录」「今天的计划完成情况」三部分信息。");
+  lines.push("2. 不要复述或引用更早日期的记录；今天没有提到的事，不要写进小结。");
+  lines.push("3. 目标和长期画像只用来判断差距、给建议，不要把它们当成今天发生的事。");
+  lines.push("");
   lines.push("请客观总结，分三部分：");
   lines.push("1. 今天的收获：如实回放我今天实际做了什么、有什么收获（包括我可能没意识到的）。");
   lines.push("2. 需要改进的地方：结合我的目标和愿望，客观指出差距，就事论事不指责。");
