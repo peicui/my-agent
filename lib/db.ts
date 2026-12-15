@@ -157,6 +157,9 @@ if (!reflectionCols.some((c) => c.name === "input_text")) {
 // 迁移：checkins 已合并进 daily_log（一天只提交一次），旧表直接丢弃
 db.exec("DROP TABLE IF EXISTS checkins");
 
+// 迁移：教练对话改为每次打开都是新会话、不再持久化，旧的 LangGraph checkpoint 表丢弃
+db.exec("DROP TABLE IF EXISTS checkpoints; DROP TABLE IF EXISTS writes;");
+
 // 迁移：时间统一成本地时区（schema 版本 1）
 //
 // 历史问题：SQLite 的 datetime('now') 返回 UTC，而页面按本地时间原样展示，

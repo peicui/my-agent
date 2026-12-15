@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 type CoachMessage = { role: "user" | "assistant"; content: string };
 
@@ -13,7 +13,6 @@ const SUGGESTIONS = [
 export default function CoachChat() {
   const [open, setOpen] = useState(false);
   const [messages, setMessages] = useState<CoachMessage[]>([]);
-  const [loaded, setLoaded] = useState(false);
   const [loading, setLoading] = useState(false);
   const [input, setInput] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -22,24 +21,11 @@ export default function CoachChat() {
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
-  const loadHistory = useCallback(async () => {
-    try {
-      const res = await fetch("/api/coach");
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? "读取对话失败");
-      setMessages(Array.isArray(data.messages) ? data.messages : []);
-      setError(null);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "读取对话失败");
-    } finally {
-      setLoaded(true);
-    }
-  }, []);
-
-  // 第一次打开时才读历史，之后靠本地 state
+  // 每次打开都是一段新对话：清空上一次的消息，不读服务端历史
   function openChat() {
     setOpen(true);
-    if (!loaded) loadHistory();
+    setMessages([]);
+    setError(null);
   }
 
   // 滚到底部
@@ -80,6 +66,7 @@ export default function CoachChat() {
     const content = raw.trim();
     if (!content || loading) return;
 
+    const history = messages;
     setError(null);
     setInput("");
     setMessages((prev) => [...prev, { role: "user", content }]);
@@ -88,7 +75,7 @@ export default function CoachChat() {
       const res = await fetch("/api/coach", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message: content }),
+        body: JSON.stringify({ message: content, history }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "教练暂时没回应");
@@ -100,22 +87,11 @@ export default function CoachChat() {
     }
   }
 
-  async function clear() {
+  // 服务端不存对话，清空只需要清浏览器里的这份消息
+  function clear() {
     setConfirmingClear(false);
-    setLoading(true);
+    setMessages([]);
     setError(null);
-    try {
-      const res = await fetch("/api/coach", { method: "DELETE" });
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        throw new Error(data.error ?? "清空失败");
-      }
-      setMessages([]);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "清空失败");
-    } finally {
-      setLoading(false);
-    }
   }
 
   return (
@@ -147,7 +123,9 @@ export default function CoachChat() {
             <div className="flex items-center justify-between px-4 py-3 border-b">
               <div>
                 <div className="font-bold text-gray-900">成长教练</div>
-                <div className="text-xs text-gray-500">记得你最近的状态与进展</div>
+                <div className="text-xs text-gray-500">
+                  记得你最近的状态与进展 · 每次打开都是新对话
+                </div>
               </div>
               <div className="flex items-center gap-3 text-sm">
                 {confirmingClear ? (
@@ -183,11 +161,7 @@ export default function CoachChat() {
 
             {/* 消息区 */}
             <div ref={scrollRef} className="flex-1 overflow-y-auto px-4 py-4 flex flex-col gap-3">
-              {!loaded && (
-                <p className="text-sm text-gray-400 text-center mt-6">正在读取对话…</p>
-              )}
-
-              {loaded && messages.length === 0 && (
+              {messages.length === 0 && (
                 <div className="flex flex-col gap-3 mt-2">
                   <p className="text-sm text-gray-600">
                     我可以结合你的活跃目标、最近完成情况和晚间小结，告诉你现在走到哪了。
