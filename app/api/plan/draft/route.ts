@@ -48,9 +48,17 @@ export async function POST() {
     goal_metrics: string | null;
   } | undefined;
 
+  // 区分「第一天使用」和「昨天只是没提交」：只要有过日记或更早的计划，就不是第一天
+  const hasAnyHistory = Boolean(
+    db.prepare("SELECT 1 FROM daily_log LIMIT 1").get() ||
+      db.prepare("SELECT 1 FROM plans WHERE date < ? LIMIT 1").get(today)
+  );
+
   const prompt = buildMorningPlanPrompt({
+    date: today,
     goals,
     yesterday: yesterdayLog,
+    hasAnyHistory,
     profileFacts: factsToText(getFacts()),
     vision: getVision(),
     history: getRecentHistory(7),

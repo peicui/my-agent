@@ -104,6 +104,10 @@ type MorningInput = {
     free_text?: string | null;
     goal_metrics?: string | null;
   } | null;
+  /** 今天的日期（YYYY-MM-DD），给模型一个明确的时间锚点 */
+  date?: string;
+  /** 是否存在更早的记录（用于区分「第一天使用」和「昨天只是没提交」） */
+  hasAnyHistory?: boolean;
   vision?: string;
   profileFacts?: string;
   history?: string;
@@ -111,6 +115,11 @@ type MorningInput = {
 
 export function buildMorningPlanPrompt(input: MorningInput): string {
   const lines: string[] = [];
+
+  if (input.date) {
+    lines.push(`今天是 ${input.date}。`);
+    lines.push("");
+  }
 
   lines.push("你是我的个人成长教练，帮我生成今天的计划。原则：量小、可执行、降低启动成本，不贪多。");
   lines.push("");
@@ -128,7 +137,7 @@ export function buildMorningPlanPrompt(input: MorningInput): string {
   }
 
   if (input.history) {
-    lines.push("你最近几天的表现（供参考）：");
+    lines.push("你最近几天的表现（供参考；只列出有记录的日期，没列出的日期就是没有提交记录）：");
     lines.push(input.history);
     lines.push("");
   }
@@ -153,8 +162,12 @@ export function buildMorningPlanPrompt(input: MorningInput): string {
         lines.push(`  ${title}: ${JSON.stringify(m)}`);
       }
     }
+  } else if (input.hasAnyHistory) {
+    lines.push(
+      "我昨天没有提交晚间记录（不是第一天使用，只是昨天漏提交了）。不要编造昨天发生了什么，也不要把更早的记录说成「昨天」。"
+    );
   } else {
-    lines.push("（今天是我第一天使用，还没有昨天的记录）");
+    lines.push("（今天是我第一天使用，还没有任何历史记录）");
   }
   lines.push("");
 
@@ -165,8 +178,11 @@ export function buildMorningPlanPrompt(input: MorningInput): string {
   lines.push("要求：");
   lines.push("1. 每个活跃目标拆 1-3 个小任务（可执行的小步，不是只有 1 个）。");
   lines.push("2. 每个任务要具体、量小、可立刻执行。");
-  lines.push("3. 结合昨天的卡点和精力，今天别安排太多。");
+  lines.push("3. 结合历史记录里的卡点和精力，今天别安排太多；昨天没有记录就不要假设昨天的情况。");
   lines.push("4. goal_title 必须用我上面列出的目标名（一字不差）。");
+  lines.push(
+    "5. 提到过去的事时必须按实际日期说（如「12-11 的记录里」），不要把更早的记录说成「昨天」；昨天没有记录就直接说明。"
+  );
   lines.push("");
   lines.push('只输出 JSON，不要任何其他文字，格式：{"suggestion":"今天建议...","tasks":[{"goal_title":"运动","task":"晚饭后散步10分钟"}]}');
 
